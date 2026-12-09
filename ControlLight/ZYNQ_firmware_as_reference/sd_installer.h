@@ -11,7 +11,6 @@
  * firmware copies BOOT.BIN into both QSPI image slots (primary, then backup) before it starts the network,
  * and verifies them. Slots that already contain the image are not written again. With the NOINSTALL file,
  * the firmware just runs from the SD card (for testing it) and the QSPI flash isn't touched.
- * (Until 2026-12-09 it was the other way around: installing needed a marker file INSTALL, which is now ignored.)
  * Installing takes about 50 s. Signals: RGB LED blinking blue while installing (toggles with each 64 KB flash block), then green and two short beeps (installed) or one short beep
  * (QSPI flash already up to date); red and three long beeps on failure. Details on the USB UART (115200 baud)
  * and in the firmware info (get_firmware_info).

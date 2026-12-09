@@ -641,7 +641,6 @@ bool CDeviceSequencer::SaveFirmware(const std::string& BootImageFileName, std::s
 bool CDeviceSequencer::CopyFirmwareToSDCard(const std::string& SDCardPath, std::string& report) {
 	//Writes the sequencer's firmware as BOOT.BIN into SDCardPath (the root folder of an SD card) and removes a NOINSTALL
 	//marker file. Booting another Z-turn from that card (boot mode SD card) installs the firmware into its QSPI flash.
-	//Also writes the empty marker file INSTALL, which firmware from before 2026-12-09 needs to install (newer firmware ignores it).
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	const fs::path folder(SDCardPath);
@@ -657,7 +656,7 @@ bool CDeviceSequencer::CopyFirmwareToSDCard(const std::string& SDCardPath, std::
 	}
 	std::string error;
 	const fs::path boot_bin = folder / "BOOT.BIN";
-	if (!WriteBinaryFile(boot_bin, image, error) || !WriteBinaryFile(folder / "INSTALL", {}, error)) {
+	if (!WriteBinaryFile(boot_bin, image, error)) {
 		report = error;
 		AddErrorMessage("CDeviceSequencer::CopyFirmwareToSDCard : " + error);
 		return false;
@@ -686,7 +685,7 @@ bool CDeviceSequencer::CopyFirmwareToSDCard(const std::string& SDCardPath, std::
 		AddErrorMessage("CDeviceSequencer::CopyFirmwareToSDCard : " + report);
 		return false;
 	}
-	report += ", written to " + boot_bin.string() + " together with the marker file INSTALL (for firmware from before 2026-12-09)";
+	report += ", written to " + boot_bin.string();
 	if (!removed.empty()) report += "; removed" + removed;
 	return true;
 }

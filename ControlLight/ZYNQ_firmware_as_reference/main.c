@@ -298,7 +298,7 @@ The complete list is shown in "MicroZed ethernet lwIP BSP working vs not working
 
 	/* board specific MAC address, derived from the QSPI flash unique ID */
 	FirmwareUpdate_init();
-	/* when booted from an installer SD card (BOOT.BIN + INSTALL file): copy BOOT.BIN into the QSPI flash */
+	/* when booted from an SD card (BOOT.BIN, no NOINSTALL file): copy BOOT.BIN into the QSPI flash */
 	SdInstaller_run_at_boot();
 	/* trial boot of a new primary image: running on trial, or fallen back to the backup image (2026-11-27) */
 	TrialBoot_init();

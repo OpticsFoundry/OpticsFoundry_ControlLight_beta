@@ -330,7 +330,7 @@ PYBIND11_MODULE(control_light_api, m) {
         .def("save_sequencer_firmware", [](ControlLight_API& self, unsigned int sequencer, const std::string& boot_image_filename) {
                 self.SaveSequencerFirmware(sequencer, boot_image_filename.c_str());
             }, py::arg("sequencer"), py::arg("boot_image_filename"))
-        // writes BOOT.BIN + INSTALL onto the SD card in the PC's card reader, e.g. sd_card_path = "E:\\"
+        // writes BOOT.BIN (+ INSTALL for old firmware, removes NOINSTALL) onto the SD card in the PC's card reader, e.g. sd_card_path = "E:\\"
         .def("copy_sequencer_firmware_to_sd_card", [](ControlLight_API& self, unsigned int sequencer, const std::string& sd_card_path) {
                 self.CopySequencerFirmwareToSDCard(sequencer, sd_card_path.c_str());
             }, py::arg("sequencer"), py::arg("sd_card_path"))

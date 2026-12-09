@@ -164,7 +164,7 @@ static bool NextCluster(const Fat* fat, u32 cluster, u32* next, bool* end) {
 }
 
 /* looks at the 32-byte directory entries in Sector; returns false at the end of the directory */
-static bool ScanDirectorySector(FileEntry* boot_bin, FileEntry* install) {
+static bool ScanDirectorySector(FileEntry* boot_bin, FileEntry* no_install) {
 	for (int i = 0; i < SECTOR_SIZE; i += 32) {
 		const u8* entry = Sector + i;
 		if (entry[0] == 0x00) return false;   /* end of directory */
@@ -174,7 +174,8 @@ static bool ScanDirectorySector(FileEntry* boot_bin, FileEntry* install) {
 		if (attributes & 0x18) continue;            /* volume label or directory */
 		FileEntry* target = NULL;
 		if (memcmp(entry, "BOOT    BIN", 11) == 0) target = boot_bin;
-		else if (memcmp(entry, "INSTALL ", 8) == 0) target = install;
+		/* NOINSTALL has more than 8 characters: its 8.3 short name is NOINST~1 (NOINST~1.TXT for NOINSTALL.txt) */
+		else if (memcmp(entry, "NOINST", 6) == 0) target = no_install;
 		if (target != NULL) {
 			target->found = true;
 			target->first_cluster = ((u32)Le16(entry + 20) << 16) | Le16(entry + 26);
@@ -184,16 +185,16 @@ static bool ScanDirectorySector(FileEntry* boot_bin, FileEntry* install) {
 	return true;
 }
 
-static bool FindRootFiles(const Fat* fat, FileEntry* boot_bin, FileEntry* install, char* error, size_t error_size) {
+static bool FindRootFiles(const Fat* fat, FileEntry* boot_bin, FileEntry* no_install, char* error, size_t error_size) {
 	memset(boot_bin, 0, sizeof(*boot_bin));
-	memset(install, 0, sizeof(*install));
+	memset(no_install, 0, sizeof(*no_install));
 	if (!fat->fat32) {
 		for (u32 s = 0; s < fat->root_dir_sectors; s++) {
 			if (!ReadSectors(fat->root_dir_lba + s, 1, Sector)) {
 				snprintf(error, error_size, "can't read the root folder");
 				return false;
 			}
-			if (!ScanDirectorySector(boot_bin, install)) return true;
+			if (!ScanDirectorySector(boot_bin, no_install)) return true;
 		}
 		return true;
 	}
@@ -205,7 +206,7 @@ static bool FindRootFiles(const Fat* fat, FileEntry* boot_bin, FileEntry* instal
 				snprintf(error, error_size, "can't read the root folder");
 				return false;
 			}
-			if (!ScanDirectorySector(boot_bin, install)) return true;
+			if (!ScanDirectorySector(boot_bin, no_install)) return true;
 		}
 		bool end;
 		if (!NextCluster(fat, cluster, &cluster, &end)) {
@@ -244,19 +245,19 @@ static bool ReadFile(const Fat* fat, const FileEntry* file, u8* buffer, u32 buff
 	return true;
 }
 
-/* reads BOOT.BIN into buffer; *install_requested tells whether the INSTALL marker file exists.
- * only_if_install_requested: don't read BOOT.BIN if there is no INSTALL file */
-static bool ReadBootBin(bool only_if_install_requested, u8* buffer, u32 buffer_size, u32* size, bool* install_requested, bool* fat32, char* error, size_t error_size) {
+/* reads BOOT.BIN into buffer; *no_install tells whether the NOINSTALL marker file exists.
+ * skip_if_no_install: don't read BOOT.BIN if there is a NOINSTALL file */
+static bool ReadBootBin(bool skip_if_no_install, u8* buffer, u32 buffer_size, u32* size, bool* no_install, bool* fat32, char* error, size_t error_size) {
 	Fat fat;
-	FileEntry boot_bin, install;
-	*install_requested = false;
+	FileEntry boot_bin, no_install_file;
+	*no_install = false;
 	if (!SdInit(error, error_size)) return false;
 	if (!MountFat(&fat, error, error_size)) return false;
 	*fat32 = fat.fat32;
-	if (!FindRootFiles(&fat, &boot_bin, &install, error, error_size)) return false;
-	*install_requested = install.found;
-	if (only_if_install_requested && !install.found) {
-		snprintf(error, error_size, "no INSTALL file on the SD card");
+	if (!FindRootFiles(&fat, &boot_bin, &no_install_file, error, error_size)) return false;
+	*no_install = no_install_file.found;
+	if (skip_if_no_install && no_install_file.found) {
+		snprintf(error, error_size, "NOINSTALL file on the SD card");
 		return false;
 	}
 	if (!boot_bin.found) {
@@ -307,10 +308,12 @@ void SdInstaller_run_at_boot(void) {
 	u8* buffer = FireflyControl_get_scratch_buffer(&buffer_size);
 	char error[160];
 	u32 size = 0;
-	bool install_requested = false, fat32 = false;
-	bool read_ok = ReadBootBin(/*only_if_install_requested*/ true, buffer, buffer_size, &size, &install_requested, &fat32, error, sizeof(error));
-	if (!install_requested) {
-		xil_printf("SD card installer: not active (%s)\r\n", error);
+	bool no_install = false, fat32 = false;
+	bool read_ok = ReadBootBin(/*skip_if_no_install*/ true, buffer, buffer_size, &size, &no_install, &fat32, error, sizeof(error));
+	if (no_install) {
+		/* NOINSTALL: just test the firmware on the SD card */
+		snprintf(BootInstallStatus, sizeof(BootInstallStatus), "skipped (NOINSTALL file on the SD card), QSPI flash not changed");
+		xil_printf("SD card installer: NOINSTALL file on the SD card, running from the SD card without changing the QSPI flash\r\n");
 		return;
 	}
 	xil_printf("\r\n==== SD card installer: writing BOOT.BIN into the QSPI flash. Don't switch the board off. ====\r\n");
@@ -349,8 +352,8 @@ void SdInstaller_install_command(bool sequence_running) {
 	u8* buffer = FireflyControl_get_scratch_buffer(&buffer_size);
 	char error[160];
 	u32 size = 0;
-	bool install_requested = false, fat32 = false;
-	if (!ReadBootBin(/*only_if_install_requested*/ false, buffer, buffer_size, &size, &install_requested, &fat32, error, sizeof(error))) {
+	bool no_install = false, fat32 = false;
+	if (!ReadBootBin(/*skip_if_no_install*/ false, buffer, buffer_size, &size, &no_install, &fat32, error, sizeof(error))) {
 		Report(true, "ERROR install_from_sd: %s", error);
 		return;
 	}

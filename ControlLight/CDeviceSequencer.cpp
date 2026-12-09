@@ -639,8 +639,9 @@ bool CDeviceSequencer::SaveFirmware(const std::string& BootImageFileName, std::s
 }
 
 bool CDeviceSequencer::CopyFirmwareToSDCard(const std::string& SDCardPath, std::string& report) {
-	//Writes the sequencer's firmware as BOOT.BIN plus the empty marker file INSTALL into SDCardPath (the root folder of
-	//an SD card). Booting another Z-turn from that card (boot mode SD card) installs the firmware into its QSPI flash.
+	//Writes the sequencer's firmware as BOOT.BIN into SDCardPath (the root folder of an SD card) and removes a NOINSTALL
+	//marker file. Booting another Z-turn from that card (boot mode SD card) installs the firmware into its QSPI flash.
+	//Also writes the empty marker file INSTALL, which firmware from before 2026-12-09 needs to install (newer firmware ignores it).
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	const fs::path folder(SDCardPath);
@@ -661,6 +662,22 @@ bool CDeviceSequencer::CopyFirmwareToSDCard(const std::string& SDCardPath, std::
 		AddErrorMessage("CDeviceSequencer::CopyFirmwareToSDCard : " + error);
 		return false;
 	}
+	//remove NOINSTALL marker files (any extension), which would make the firmware skip the installation.
+	//The firmware recognizes any file whose 8.3 short name starts with NOINST.
+	std::string removed;
+	for (const auto& entry : fs::directory_iterator(folder, ec)) {
+		std::string name = entry.path().filename().string();
+		std::string upper = name;
+		for (char& c : upper) c = (char)toupper((unsigned char)c);
+		if ((upper.rfind("NOINST", 0) == 0) && entry.is_regular_file(ec)) {
+			if (!fs::remove(entry.path(), ec)) {
+				report = "can't remove " + entry.path().string() + ", which would prevent the installation";
+				AddErrorMessage("CDeviceSequencer::CopyFirmwareToSDCard : " + report);
+				return false;
+			}
+			removed += " " + name;
+		}
+	}
 	//read back and compare
 	std::ifstream check(boot_bin, std::ios::binary);
 	std::vector<uint8_t> written((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
@@ -669,7 +686,8 @@ bool CDeviceSequencer::CopyFirmwareToSDCard(const std::string& SDCardPath, std::
 		AddErrorMessage("CDeviceSequencer::CopyFirmwareToSDCard : " + report);
 		return false;
 	}
-	report += ", written to " + boot_bin.string() + " together with the marker file INSTALL";
+	report += ", written to " + boot_bin.string() + " together with the marker file INSTALL (for firmware from before 2026-12-09)";
+	if (!removed.empty()) report += "; removed" + removed;
 	return true;
 }
 
